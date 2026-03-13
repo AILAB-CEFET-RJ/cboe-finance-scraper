@@ -1,0 +1,35 @@
+[tool.poetry]
+name = "cboe-finance-scraper"
+version = "0.1.0"
+description = ""
+authors = [""]
+readme = "README.md"
+
+[tool.poetry.dependencies]
+python = "^3.10"
+pandas = "^2.1.4"
+beautifulsoup4 = "^4.12.2"
+pytz = "^2023.3.post1"
+selenium = "^4.35.0"
+fastparquet = "^2023.10.1"
+geckodriver-autoinstaller = "^0.1.0"
+sqlalchemy = "^2.0.23"
+pymysql = "^1.1.0"
+mysql-connector-python = "^8.2.0"
+jupyter = "^1.0.0"
+glob2 = "^0.7"
+numpy = "^1.26.4"
+lxml = "^5.2.2"
+matplotlib = "^3.10.3"
+seaborn = "^0.13.2"
+pymannkendall = "^1.4.3"
+
+
+[tool.poetry.group.dev.dependencies]
+ipykernel = "^6.29.2"
+python-dotenv = "^1.0.1"
+notebook = "^7.2.2"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
