@@ -105,3 +105,10 @@ venv.bak/
 
 # mypy
 .mypy_cache/
+
+# New collector runs; keep legacy data paths untouched.
+/data/collection_v2/
+/results/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm

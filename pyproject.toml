@@ -1,8 +1,8 @@
 [tool.poetry]
 name = "cboe-finance-scraper"
-version = "0.1.0"
+version = "0.2.0"
 description = ""
-authors = [""]
+authors = []
 readme = "README.md"
 
 [tool.poetry.dependencies]
@@ -19,6 +19,9 @@ mysql-connector-python = "^8.2.0"
 jupyter = "^1.0.0"
 glob2 = "^0.7"
 numpy = "^1.26.4"
+playwright = "1.57.0"
+exchange-calendars = "4.11.3"
+tomli = {version = "^2.0.1", python = "<3.11"}
 lxml = "^5.2.2"
 matplotlib = "^3.10.3"
 seaborn = "^0.13.2"
@@ -33,3 +36,6 @@ notebook = "^7.2.2"
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.poetry.scripts]
+cboe-collect = "cboe_finance_scraper.collection.cli:main"

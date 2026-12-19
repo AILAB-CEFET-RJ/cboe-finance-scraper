@@ -1,0 +1,22 @@
+# Source contract: unresolved fields intentionally remain explicit.
+schema_version = 2
+symbols = ["AAPL", "TSLA", "MSFT", "CSCO", "F", "C", "FCX", "BAC", "KO", "INTC", "GM", "AAL", "NCLH", "JPM", "PFE", "MS", "DAL", "NEM"]
+source_market = "bzx"
+venue_name = "Cboe BZX U.S. Equities Exchange"
+venue_mic = "BATS"
+venue_evidence = "https://www.iso20022.org/sites/default/files/documents/D7/MIC_Market_Email_Users.pdf"
+quantity_unit = "shares"
+quantity_evidence = "https://www.cboe.com/us/equities/market_statistics/book/AAPL/"
+price_currency = "USD"
+book_row_semantics = "unverified"
+book_row_evidence = ""
+
+[clock]
+kind = "unverified"
+timezone = ""
+format = ""
+date_rule = "unverified"
+evidence = ""
+
+# Marker format/fuso/meaning and depth aggregation require source evidence.
+# A machine receipt timestamp or a new hash is not a source event ID.
