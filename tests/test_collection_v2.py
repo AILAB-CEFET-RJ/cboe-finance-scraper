@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 import unittest
 from uuid import uuid4
+from unittest.mock import patch
 import zlib
 
 from fixtures import html, snapshot, state
@@ -215,6 +216,25 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.journal=Journal(Path(self.tmp.name)/'run',create=True)
         self.contract=load_contract(DEFAULT_CONTRACT)
 
+    def source_response(self, uid, received, available, data=None):
+        with patch('cboe_finance_scraper.collection.store.utc_now',return_value=available.isoformat()):
+            self.journal.response(uid,'AAPL','https://www.cboe.com/json/bzx/book/AAPL',200,
+                {'response_end_utc':received.isoformat()},json.dumps({'success':True,'data':data or state()}).encode())
+
+    def short_plan(self):
+        window=session(date(2025,3,3));opening=parse_utc(window['open_utc'])
+        start=opening-timedelta(seconds=5)
+        self.journal.set_metadata('plan',{'mode':'collect','symbols':['AAPL'],'session':window,
+            'start_utc':start.isoformat(),'end_utc':(opening+timedelta(seconds=10)).isoformat(),
+            'interval_seconds':5,'host_clock_uncertainty_seconds':None})
+        self.journal.set_metadata('contract',self.contract)
+        return start,opening
+
+    async def confirm_schema(self, start, opening):
+        class Provider:
+            async def sample(self,symbol):return snapshot(symbol,at=(opening-timedelta(seconds=4)).isoformat())
+        await capture_one(self.journal,Provider(),self.contract,'AAPL',0,start,asyncio.Semaphore(1))
+
     async def test_success_is_retained_when_another_asset_fails_parsing(self):
         class Provider:
             async def sample(self,symbol):
@@ -249,38 +269,38 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.journal.attempts()),8)
 
     async def test_fresh_dom_read_of_old_response_does_not_improve_coverage(self):
-        window=session(date(2025,3,3));start=parse_utc(window['open_utc'])
-        plan={'mode':'collect','symbols':['AAPL'],'session':window,'start_utc':start.isoformat(),
-              'end_utc':(start+timedelta(seconds=10)).isoformat(),'interval_seconds':5,
-              'host_clock_uncertainty_seconds':None}
-        self.journal.set_metadata('plan',plan);self.journal.set_metadata('contract',self.contract)
-        class Provider:
-            async def sample(self,symbol):
-                data=snapshot(symbol,at=(start+timedelta(seconds=1)).isoformat())
-                data['source_response_timing']['response_end_utc']=(start-timedelta(seconds=60)).isoformat()
-                return data
-        await capture_one(self.journal,Provider(),self.contract,'AAPL',0,start,asyncio.Semaphore(1))
+        start,opening=self.short_plan()
+        self.source_response('synthetic-response',opening-timedelta(seconds=60),opening-timedelta(seconds=59))
+        await self.confirm_schema(start,opening)
         result=summarize(self.journal)
         self.assertEqual(result['valid_regular_points_by_asset']['AAPL'],0)
-        self.assertEqual(result['planned_asset_slots'],2)
-        self.assertEqual(result['unrecorded_asset_slots'],1)
+        self.assertEqual(result['planned_asset_slots'],3)
+        self.assertEqual(result['unrecorded_asset_slots'],2)
         self.assertFalse(result['full_session_eligibility_assessed']);self.assertFalse(result['pilot_day_accepted'])
 
     async def test_fresh_verified_transport_counts_but_unfinished_diagnostic_is_not_pilot(self):
-        window=session(date(2025,3,3));start=parse_utc(window['open_utc'])
-        self.journal.set_metadata('plan',{'mode':'collect','symbols':['AAPL'],'session':window,
-            'start_utc':start.isoformat(),'end_utc':(start+timedelta(seconds=10)).isoformat(),
-            'interval_seconds':5,'host_clock_uncertainty_seconds':None})
-        self.journal.set_metadata('contract',self.contract)
-        self.journal.response('synthetic-response','AAPL','https://www.cboe.com/json/bzx/book/AAPL',
-                              200,{},json.dumps({'success':True,'data':state()}).encode())
-        class Provider:
-            async def sample(self,symbol):return snapshot(symbol,at=(start+timedelta(seconds=1)).isoformat())
-        await capture_one(self.journal,Provider(),self.contract,'AAPL',0,start,asyncio.Semaphore(1))
+        start,opening=self.short_plan()
+        self.source_response('synthetic-response',opening-timedelta(seconds=4.5),opening-timedelta(seconds=4.4))
+        await self.confirm_schema(start,opening)
         report=summarize(self.journal)
-        self.assertEqual(report['valid_regular_points_by_asset']['AAPL'],1)
-        self.assertEqual(report['jointly_valid_regular_points'],1)
+        self.assertEqual(report['valid_regular_points_by_asset']['AAPL'],2)
+        self.assertEqual(report['jointly_valid_regular_points'],2)
         self.assertFalse(report['pilot_day_accepted'])
+
+    async def test_response_available_after_point_cannot_fill_that_point(self):
+        start,opening=self.short_plan()
+        self.source_response('old',opening-timedelta(seconds=60),opening-timedelta(seconds=59))
+        await self.confirm_schema(start,opening)
+        self.source_response('new',opening+timedelta(seconds=.01),opening+timedelta(seconds=.02))
+        self.assertEqual(summarize(self.journal)['valid_regular_points_by_asset']['AAPL'],1)
+
+    async def test_recent_invalid_response_does_not_resurrect_previous_good_state(self):
+        start,opening=self.short_plan()
+        self.source_response('good',opening-timedelta(seconds=4.5),opening-timedelta(seconds=4.4))
+        await self.confirm_schema(start,opening)
+        invalid=state();invalid['asks']=[]
+        self.source_response('invalid',opening-timedelta(seconds=1),opening-timedelta(seconds=.9),invalid)
+        self.assertEqual(summarize(self.journal)['valid_regular_points_by_asset']['AAPL'],0)
 
     def test_deadline_skips_are_absolute(self):
         self.assertEqual(slots_due_to_skip(20,10,5),2)

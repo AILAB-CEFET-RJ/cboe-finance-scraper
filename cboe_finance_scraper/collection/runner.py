@@ -2,12 +2,14 @@
 import asyncio
 from datetime import datetime, timedelta, timezone, date
 import math
+import json
+from bisect import bisect_right
 from time import monotonic, monotonic_ns
 from uuid import uuid4
 
 from .calendar import parse_utc, slot_count
 from .contract import decode_marker, pilot_gaps
-from .parsing import InvalidCapture, parse_snapshot
+from .parsing import InvalidCapture, decode_state, parse_snapshot, source_data
 from .store import EvidenceWriteError, utc_now
 
 
@@ -107,27 +109,60 @@ def summarize(journal):
     regular_slots = {slot for slot in range(count)
                      if window and parse_utc(window['open_utc']) <= start+timedelta(seconds=slot*interval) < parse_utc(window['close_utc'])}
     rows = journal.attempts()
-    response_ids = journal.completed_response_ids()
-    statuses, by_slot = {}, {}
-    valid = {symbol: 0 for symbol in symbols}
+    statuses, confirmed = {}, {}
     for row in rows:
         statuses[row['status']] = statuses.get(row['status'], 0)+1
-        if row['slot'] not in regular_slots or row['status'] != 'captured' or row['parsed'] is None:
+        if row['status'] == 'captured' and row['parsed'] is not None:
+            stamp = parse_utc(row['result']['dom_read_completed_utc'])
+            confirmed[row['symbol']] = min(stamp, confirmed.get(row['symbol'], stamp))
+    events = {symbol: [] for symbol in symbols}
+    failures = {}
+    for response in journal.source_responses():
+        if response['symbol'] not in events:
             continue
-        result = row['result']
-        age = result.get('source_response_age_seconds')
-        lag = result.get('dom_schedule_lateness_seconds')
-        # Re-reading an old DOM cannot refresh transport age.
-        if result.get('source_response_id') not in response_ids or not result.get('source_response_matches_state') or age is None or not 0 <= age <= 10 or lag is None or not 0 <= lag <= 10:
-            continue
-        valid[row['symbol']] += 1
-        by_slot.setdefault(row['slot'], {})[row['symbol']] = result['dom_read_completed_utc']
+        available = parse_utc(response['available_utc'])
+        raw_receipt = response['timing'].get('response_end_utc')
+        receipt = parse_utc(raw_receipt) if raw_receipt else None
+        good = False
+        try:
+            if response['status'] != 200 or response['error']:
+                raise InvalidCapture('unsuccessful_source_response')
+            parsed = decode_state(source_data(json.loads(response['body']), contract['source_market']),
+                                  response['symbol'], contract['source_market'])
+            if contract.get('book_row_semantics') == 'price_level':
+                for side in ('asks', 'bids'):
+                    if len({row['price'] for row in parsed['book'] if row['side'] == side}) < 5:
+                        raise InvalidCapture('fewer_than_five_distinct_price_levels')
+            decode_marker(parsed['source_update_marker_raw'], contract,
+                          date.fromisoformat(window['date']) if window else None)
+            if receipt is None or receipt > available:
+                raise InvalidCapture('missing_or_inconsistent_response_clock')
+            good = True
+        except (ValueError, TypeError, KeyError) as exc:
+            reason = str(exc)
+            failures[reason] = failures.get(reason, 0)+1
+        events[response['symbol']].append((available, receipt, good))
+    # Source-response bodies have their own observed availability. A DOM read
+    # after t must never make that response retrospectively available at t.
+    clocks = {symbol: [event[0] for event in items] for symbol, items in events.items()}
+    valid = {symbol: 0 for symbol in symbols}
     joint, spreads = 0, []
-    for values in by_slot.values():
-        if set(values) == set(symbols):
+    for slot in sorted(regular_slots):
+        point = start+timedelta(seconds=slot*interval)
+        receipts = []
+        for symbol in symbols:
+            if symbol not in confirmed or confirmed[symbol] > point:
+                continue
+            idx = bisect_right(clocks[symbol], point)-1
+            if idx < 0:
+                continue
+            available, receipt, good = events[symbol][idx]
+            if good and receipt is not None and 0 <= (point-receipt).total_seconds() <= 10:
+                valid[symbol] += 1
+                receipts.append(receipt)
+        if len(receipts) == len(symbols):
             joint += 1
-            stamps = [parse_utc(value) for value in values.values()]
-            spreads.append((max(stamps)-min(stamps)).total_seconds())
+            spreads.append((max(receipts)-min(receipts)).total_seconds())
     spreads.sort()
     spread95 = spreads[max(0, math.ceil(.95*len(spreads))-1)] if spreads else None
     gaps = pilot_gaps(contract, plan.get('host_clock_uncertainty_seconds'))
@@ -149,6 +184,8 @@ def summarize(journal):
             'recorded_asset_slots': len(rows), 'unrecorded_asset_slots': count*len(symbols)-len(rows),
             'attempt_statuses': statuses, 'regular_slots': expected, 'valid_regular_points_by_asset': valid,
             'jointly_valid_regular_points': joint, 'joint_capture_spread_p95_seconds': spread95,
+            'coverage_time_basis': 'source_response_available_at_or_before_nominal_point',
+            'source_response_quality_failures': failures,
             'checks': checks, 'source_event_identity_inferred_from_polling': False}
 
 

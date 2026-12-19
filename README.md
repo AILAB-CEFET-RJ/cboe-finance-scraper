@@ -161,9 +161,12 @@ O comando é:
 
 Usar o mesmo contrato/código no segundo dia. A avaliação técnica exige,
 separadamente em cada dia: ao menos 99% da grade regular por ativo, 95%
-conjunta, respostas correspondentes recebidas há no máximo dez segundos,
-leituras até dez segundos após a agenda, p95 de dispersão das capturas até
-cinco segundos e todos os slots contabilizados. A cronologia da fonte é
+conjunta, respostas íntegras já disponíveis no instante nominal e recebidas
+há no máximo dez segundos, p95 de dispersão dos recebimentos até cinco
+segundos e todos os slots contabilizados. Um DOM válido precisa ter confirmado
+o esquema/identidade do ativo antes daquele ponto. Resposta recebida depois
+do ponto nunca conta retroativamente; resposta inválida recente não é
+substituída silenciosamente por uma anterior. A cronologia da fonte é
 registrada separadamente; esse teste não prova sincronização de eventos.
 
 ```bash

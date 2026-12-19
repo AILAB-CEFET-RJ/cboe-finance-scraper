@@ -174,6 +174,12 @@ class Journal:
         with self.connection() as con:
             return {row[0] for row in con.execute('SELECT id FROM responses WHERE status=200 AND error IS NULL')}
 
+    def source_responses(self):
+        with self.connection() as con:
+            for row in con.execute('SELECT id,symbol,observed_utc,status,timing_json,body_zlib,error FROM responses ORDER BY observed_utc,rowid'):
+                yield {'id':row[0], 'symbol':row[1], 'available_utc':row[2], 'status':row[3],
+                       'timing':json.loads(row[4]), 'body':zlib.decompress(row[5]), 'error':row[6]}
+
 
 def atomic_json(path, value):
     path = Path(path)
