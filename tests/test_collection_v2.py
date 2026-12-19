@@ -174,7 +174,9 @@ class CalendarContractTests(unittest.TestCase):
         contract=load_contract(DEFAULT_CONTRACT)
         self.assertIsNone(decode_marker('09:30:05',contract,date(2025,3,3)))
         self.assertIn('source_clock_kind',pilot_gaps(contract,None))
-        self.assertIn('book_row_semantics_and_evidence',pilot_gaps(contract,None))
+        self.assertNotIn('book_row_semantics_and_evidence',pilot_gaps(contract,None))
+        self.assertEqual(contract['book_row_semantics'],'price_level')
+        self.assertEqual(contract['book_row_evidence_rule'],'11.22(k)')
 
     def test_explicit_certified_clock_rule_and_dst_ambiguity(self):
         contract=load_contract(DEFAULT_CONTRACT)

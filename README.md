@@ -47,7 +47,9 @@ travada de `exchange-calendars`.
 
 O contrato inicial, em
 `cboe_finance_scraper/collection/source_contract.toml`, conserva pendentes o
-significado/fuso/data do marcador da fonte e a agregação das linhas do livro.
+significado/fuso/data do marcador da fonte. A agregação por nível de preço
+foi confirmada na regra 11.22(k), edição de 18/12/2026 do regulamento BZX.
+São até cinco níveis por lado, não uma garantia de cinco níveis disponíveis.
 BZX é conferido por captura e mapeado para MIC BATS com referência ISO.
 Os campos pendentes precisam de evidência da fonte, não de um valor escolhido
 para liberar a execução. Também é necessário registrar a incerteza do relógio

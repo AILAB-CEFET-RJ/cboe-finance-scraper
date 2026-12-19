@@ -8,8 +8,12 @@ venue_evidence = "https://www.iso20022.org/sites/default/files/documents/D7/MIC_
 quantity_unit = "shares"
 quantity_evidence = "https://www.cboe.com/us/equities/market_statistics/book/AAPL/"
 price_currency = "USD"
-book_row_semantics = "unverified"
-book_row_evidence = ""
+book_row_semantics = "price_level"
+book_row_evidence = "https://cdn.cboe.com/resources/regulation/rule_book/BZX_Exchange_Rulebook.pdf#page=201"
+book_row_evidence_rule = "11.22(k)"
+book_row_evidence_edition = "2026-12-18"
+book_row_evidence_sha256 = "91dc566d3aa80fb9e2160f000dcf7794f3e09e8b4336be131d205eb5656eb4c9"
+book_row_scope = "Aggregated displayed BZX orders at up to five prices per side; five levels are not guaranteed."
 
 [clock]
 kind = "unverified"
