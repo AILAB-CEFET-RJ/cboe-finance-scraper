@@ -66,7 +66,7 @@ async def run_schedule(journal, provider, contract, symbols, start, end, interva
     gate = asyncio.Semaphore(concurrency)
     base_wall = datetime.now(timezone.utc)
     base_mono = monotonic()
-    existing = {(row['slot'], row['symbol']) for row in journal.attempts()}
+    existing = journal.occupied_slots()
     for slot in range(count):
         if stop is not None and stop.is_set():
             break
@@ -108,13 +108,11 @@ def summarize(journal):
     window = plan.get('session')
     regular_slots = {slot for slot in range(count)
                      if window and parse_utc(window['open_utc']) <= start+timedelta(seconds=slot*interval) < parse_utc(window['close_utc'])}
-    rows = journal.attempts()
-    statuses, confirmed = {}, {}
-    for row in rows:
-        statuses[row['status']] = statuses.get(row['status'], 0)+1
-        if row['status'] == 'captured' and row['parsed'] is not None:
-            stamp = parse_utc(row['result']['dom_read_completed_utc'])
-            confirmed[row['symbol']] = min(stamp, confirmed.get(row['symbol'], stamp))
+    statuses, confirmed = journal.counts(), {}
+    recorded = sum(statuses.values())
+    for symbol, completed in journal.confirmation_times():
+        stamp = parse_utc(completed)
+        confirmed[symbol] = min(stamp, confirmed.get(symbol, stamp))
     events = {symbol: [] for symbol in symbols}
     failures = {}
     for response in journal.source_responses():
@@ -146,20 +144,33 @@ def summarize(journal):
     # after t must never make that response retrospectively available at t.
     clocks = {symbol: [event[0] for event in items] for symbol, items in events.items()}
     valid = {symbol: 0 for symbol in symbols}
+    exclusions = {symbol: {} for symbol in symbols}
+    streak = dict.fromkeys(symbols, 0)
+    longest = streak.copy()
     joint, spreads = 0, []
     for slot in sorted(regular_slots):
         point = start+timedelta(seconds=slot*interval)
         receipts = []
         for symbol in symbols:
-            if symbol not in confirmed or confirmed[symbol] > point:
-                continue
             idx = bisect_right(clocks[symbol], point)-1
             if idx < 0:
-                continue
-            available, receipt, good = events[symbol][idx]
-            if good and receipt is not None and 0 <= (point-receipt).total_seconds() <= 10:
-                valid[symbol] += 1
-                receipts.append(receipt)
+                reason = 'no_response'
+            elif symbol not in confirmed or confirmed[symbol] > point:
+                reason = 'identity_unconfirmed'
+            else:
+                available, receipt, good = events[symbol][idx]
+                if not good:
+                    reason = 'invalid_response'
+                elif (point-receipt).total_seconds() > 10:
+                    reason = 'stale_receipt'
+                else:
+                    valid[symbol] += 1
+                    receipts.append(receipt)
+                    streak[symbol] = 0
+                    continue
+            exclusions[symbol][reason] = exclusions[symbol].get(reason, 0) + 1
+            streak[symbol] += 1
+            longest[symbol] = max(longest[symbol], streak[symbol])
         if len(receipts) == len(symbols):
             joint += 1
             spreads.append((max(receipts)-min(receipts)).total_seconds())
@@ -170,7 +181,7 @@ def summarize(journal):
                        and end >= parse_utc(window['close_utc'])+timedelta(minutes=1))
     expected = len(regular_slots)
     checks = {'full_regular_session_scheduled': full_window,
-              'all_nominal_slots_accounted_for': len(rows) == count*len(symbols),
+              'all_nominal_slots_accounted_for': recorded == count*len(symbols),
               'source_contract_and_host_clock_identified': not gaps,
               'minimum_per_asset_coverage_99_percent': bool(expected and all(value/expected >= .99 for value in valid.values())),
               'joint_coverage_95_percent': bool(expected and joint/expected >= .95),
@@ -181,8 +192,9 @@ def summarize(journal):
             'pilot_completed_two_days': False, 'training_ready': False,
             'financial_outcomes_computed': False, 'source_contract_gaps': gaps,
             'planned_slots': count, 'planned_asset_slots': count*len(symbols),
-            'recorded_asset_slots': len(rows), 'unrecorded_asset_slots': count*len(symbols)-len(rows),
+            'recorded_asset_slots': recorded, 'unrecorded_asset_slots': count*len(symbols)-recorded,
             'attempt_statuses': statuses, 'regular_slots': expected, 'valid_regular_points_by_asset': valid,
+            'excluded_regular_points_by_asset': exclusions, 'longest_gap_slots_by_asset': longest,
             'jointly_valid_regular_points': joint, 'joint_capture_spread_p95_seconds': spread95,
             'coverage_time_basis': 'source_response_available_at_or_before_nominal_point',
             'source_response_quality_failures': failures,

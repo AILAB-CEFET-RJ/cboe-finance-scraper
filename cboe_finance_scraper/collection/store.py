@@ -154,6 +154,17 @@ class Journal:
                         (utc_now(), canonical({'reason': 'process_ended_before_commit'})))
         return count
 
+    def occupied_slots(self):
+        with self.connection() as con:
+            return set(con.execute('SELECT slot,symbol FROM attempts'))
+
+    def confirmation_times(self):
+        with self.connection() as con:
+            for symbol, result in con.execute("""SELECT a.symbol,a.result_json
+                    FROM attempts a JOIN captures c ON c.attempt_id=a.id
+                    WHERE a.status='captured' AND c.parsed_json IS NOT NULL"""):
+                yield symbol, json.loads(result)['dom_read_completed_utc']
+
     def attempts(self):
         with self.connection() as con:
             rows = con.execute('''SELECT a.slot,a.symbol,a.scheduled_utc,a.status,a.result_json,c.parsed_json
@@ -164,7 +175,8 @@ class Journal:
 
     def checkpoint(self):
         with self.connection() as con:
-            con.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+            if con.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone()[0]:
+                raise RuntimeError('WAL checkpoint busy')
 
     def counts(self):
         with self.connection() as con:

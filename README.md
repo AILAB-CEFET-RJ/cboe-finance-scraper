@@ -5,6 +5,11 @@ persistente, parsing por campos e journal SQLite transacional. Não envia
 ordens nem executa estratégias de investimento. A coleta de dados é separada
 do pipeline experimental de RL.
 
+O [guia da Tauri](docs/tauri.md) explica como iniciar e verificar uma
+sessão acompanhada com `session`, `verify` e `inventory`. A [proposta de
+operação contínua](docs/operacao-continua.md) define os critérios de
+passagem e de entrega ao `rl-stock`. O agendamento diário permanece pendente.
+
 A versão anterior está preservada no commit `d2a09cc6f7536999169cda0233c896131be6371a`.
 Seu escritor diário e os helpers de MySQL/consolidação foram retirados do
 caminho executável: as APIs antigas agora falham explicitamente antes de
@@ -12,8 +17,9 @@ acessar arquivos. Os Parquet anteriores não são modificados ou migrados.
 
 ## Instalação mínima
 
-Ambiente testado: Python 3.11, macOS, Chrome headless. Ubuntu é a plataforma
-prevista para o piloto, ainda a verificar na workstation02. Criar ambiente
+Ambientes testados com Python 3.11 em dezembro de 2026 incluem macOS com
+Chrome e Ubuntu com Chromium na workstation02 (registro 080). Revalidar a
+máquina escolhida antes do piloto. Criar ambiente
 separado do usado nos experimentos de treinamento:
 
 ```bash
